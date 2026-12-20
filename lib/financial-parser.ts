@@ -50,7 +50,8 @@ export async function parseFinancialWorkbook(buffer: ArrayBuffer, filename: stri
   if (required.some((name) => column(name) < 0)) throw new Error(`Kolom wajib detail keuangan tidak lengkap di ${filename}.`);
 
   const feeStart = column("Biaya komisi platform");
-  const adjustmentIndex = column("Jumlah penyesuaian");
+  const adjustmentLabel = column("Jumlah penyesuaian") >= 0 ? "Jumlah penyesuaian" : "Penyesuaian";
+  const adjustmentIndex = column(adjustmentLabel);
   const trailingFees = new Set(["Biaya komisi sebelum diskon", "Diskon (dari belanja iklan)", "Diskon komisi lainnya"]);
   const entries: FinancialEntry[] = [];
   const seen = new Set<string>();
@@ -86,7 +87,7 @@ export async function parseFinancialWorkbook(buffer: ArrayBuffer, filename: stri
       settlement_amount: number(row[column("Jumlah penyelesaian pembayaran")]),
       total_revenue: number(row[column("Total Pendapatan")]),
       total_fees: number(row[column("Total Biaya")]),
-      adjustment_amount: number(row[column("Jumlah penyesuaian")]),
+      adjustment_amount: number(row[adjustmentIndex]),
       related_order_id: text(row[column("ID pesanan terkait")]).replace(/^\/$/, "") || null,
       buyer_payment: number(row[column("Pembayaran oleh pembeli")]),
       platform_discount: number(row[column("Diskon platform")]),
@@ -103,8 +104,9 @@ export async function parseFinancialWorkbook(buffer: ArrayBuffer, filename: stri
   const reportRows = reportName
     ? XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[reportName], { header: 1, raw: true, defval: "" })
     : [];
-  const periodText = reportRows.length ? text(reportRows.find((row) => row.some((cell) => text(cell) === "Periode"))?.at(-1)) : "";
-  const periodMatch = periodText.match(/(\d{4}\/\d{2}\/\d{2})-(\d{4}\/\d{2}\/\d{2})/);
+  const periodRow = reportRows.find((row) => row.some((cell) => text(cell) === "Periode"));
+  const periodText = periodRow ? text(periodRow.find((cell) => /\d{4}\/\d{1,2}\/\d{1,2}\s*-\s*\d{4}\/\d{1,2}\/\d{1,2}/.test(text(cell)))) : "";
+  const periodMatch = periodText.match(/(\d{4}\/\d{2}\/\d{2})\s*-\s*(\d{4}\/\d{2}\/\d{2})/);
   const summarySettlement = summaryValue(reportRows, "Jumlah penyelesaian pembayaran");
   const summaryRevenue = summaryValue(reportRows, "Total Pendapatan");
   const summaryFees = summaryValue(reportRows, "Total Biaya");

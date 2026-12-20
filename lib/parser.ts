@@ -3,7 +3,16 @@
 import * as XLSX from "xlsx";
 import type { Transaction, TransactionType } from "@/lib/types";
 
-const validTypes: TransactionType[] = ["Withdrawal", "GMV Pay Deduction", "Earnings"];
+const transactionTypeAliases: Record<string, TransactionType> = {
+  Withdrawal: "Withdrawal",
+  Bayaran: "Withdrawal",
+  "GMV Pay Deduction": "GMV Pay Deduction",
+  Earnings: "Earnings"
+};
+
+function canonicalTransactionType(value: unknown) {
+  return transactionTypeAliases[String(value ?? "").trim()] ?? null;
+}
 
 function fixSheetRange(ws: XLSX.WorkSheet) {
   let maxRow = 0;
@@ -44,10 +53,17 @@ export function parseWorkbook(buffer: ArrayBuffer, filename: string, existingKey
   const workbook = XLSX.read(buffer, { type: "array" });
   const sheetName =
     workbook.SheetNames.find((name) => name.toLowerCase().includes("riwayat penarikan")) ||
-    workbook.SheetNames.find((name) => name.toLowerCase().includes("withdraw"));
+    workbook.SheetNames.find((name) => name.toLowerCase().includes("withdraw")) ||
+    workbook.SheetNames.find((name) => {
+      const rows = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[name], { header: 1, raw: false, defval: "" });
+      return rows.some((row) => {
+        const headers = new Set(row.map((cell) => String(cell ?? "").trim()));
+        return headers.has("Jenis transaksi") && headers.has("ID referensi") && headers.has("Waktu permintaan") && headers.has("Total");
+      });
+    });
 
   if (!sheetName) {
-    return { transactions: [] as Transaction[], skipped: 0, error: `Sheet "Riwayat penarikan" tidak ditemukan di ${filename}` };
+    return { transactions: [] as Transaction[], skipped: 0, error: `Sheet atau header riwayat penarikan tidak ditemukan di ${filename}` };
   }
 
   const ws = workbook.Sheets[sheetName];
@@ -66,8 +82,8 @@ export function parseWorkbook(buffer: ArrayBuffer, filename: string, existingKey
   for (let i = headerIdx + 1; i < rows.length; i += 1) {
     const row = rows[i];
     if (!row || !row[0]) continue;
-    const type = String(row[0]).trim() as TransactionType;
-    if (!validTypes.includes(type)) continue;
+    const type = canonicalTransactionType(row[0]);
+    if (!type) continue;
 
     const reference_id = String(row[1] || "").trim() || null;
     const date_raw = String(row[2] || "").trim();

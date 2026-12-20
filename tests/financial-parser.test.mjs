@@ -29,3 +29,25 @@ test("financial parser reads order economics, duplicate fee headers, and reconci
   assert.equal(parsed.detailSettlement, 80);
   assert.equal(parsed.reconciliationDifference, 20);
 });
+
+test("financial parser reads TikTok report period with spaces around separator", async () => {
+  const workbook = XLSX.utils.book_new();
+  const detail = [
+    ["ID Pesanan/Penyesuaian", "Jenis transaksi", "Waktu pemesanan", "Waktu pembayaran pesanan", "Mata uang", "Jumlah penyelesaian pembayaran", "Total Pendapatan", "Total Biaya", "Biaya komisi platform", "Penyesuaian", "ID pesanan terkait", "Pembayaran oleh pembeli", "Diskon platform", "Detail produk terjual"],
+    ["100", "Pesanan", "2026/12/11", "2026/12/20", "IDR", 80, 100, -20, -20, 0, "/", 100, 0, "SKU*1"]
+  ];
+  const report = [
+    ["", "Periode", "", "", "", "2026/12/11 - 2026/12/20", "", ""],
+    ["", "Jumlah penyelesaian pembayaran", "", "", "", 80]
+  ];
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(detail), "Detail pesanan");
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(report), "Laporan");
+  const bytes = XLSX.write(workbook, { type: "array", bookType: "xlsx" });
+
+  const parsed = await parseFinancialWorkbook(bytes, "income.xlsx");
+
+  assert.equal(parsed.periodStart, "2026-12-11");
+  assert.equal(parsed.periodEnd, "2026-12-20");
+  assert.equal(parsed.entries[0].components.length, 1);
+  assert.equal(parsed.entries[0].components[0].label, "Biaya komisi platform");
+});

@@ -44,11 +44,20 @@ async function sha256(buffer: ArrayBuffer) {
 }
 
 export function detectWorkbookType(buffer: ArrayBuffer): "orders" | "financial" | "transactions" | "unknown" {
-  const workbook = XLSX.read(buffer, { type: "array", bookSheets: true });
+  const workbook = XLSX.read(buffer, { type: "array" });
   if (workbook.SheetNames.some((name) => name.toLowerCase() === ORDER_SHEET)) return "orders";
   if (workbook.SheetNames.some((name) => name.toLowerCase().includes("detail pesanan"))) return "financial";
   if (workbook.SheetNames.some((name) => /riwayat penarikan|withdraw/i.test(name))) return "transactions";
-  return "unknown";
+
+  return workbook.SheetNames.some((name) => {
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[name], { header: 1, raw: false, defval: "" });
+    return rows.some((row) => {
+      const headers = new Set(row.map(text));
+      return headers.has("Jenis transaksi") && headers.has("ID referensi") && headers.has("Waktu permintaan") && headers.has("Total");
+    });
+  })
+    ? "transactions"
+    : "unknown";
 }
 
 export async function parseOrderWorkbook(buffer: ArrayBuffer, filename: string): Promise<ParsedOrderBatch> {
